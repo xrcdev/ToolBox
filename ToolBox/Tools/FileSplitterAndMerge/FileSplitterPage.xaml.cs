@@ -25,9 +25,7 @@ namespace ToolBox.Tools.FileSplitterAndMerge
             InitializeComponent();
         }
 
-        public string Title => "文件分割合并";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
         }
 

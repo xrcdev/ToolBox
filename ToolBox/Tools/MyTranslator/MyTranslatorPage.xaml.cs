@@ -54,13 +54,11 @@ namespace ToolBox.Tools.MyTranslator
         {
             InitializeComponent();
 
-            var settings = ShellSettingsStore.Load();
+            var settings = ShellSettingsStore.Current;
             OfflineCheckBox.IsChecked = settings.TranslatorUseOffline;
             SelectBackend(settings.TranslatorOfflineBackend);
             SetStatus("就绪");
         }
-
-        public string Title => "划词翻译";
 
         public void OnHostClosing()
         {
@@ -227,9 +225,7 @@ namespace ToolBox.Tools.MyTranslator
 
         private static void UpdatePersistedSettings(Action<ShellSettings> update)
         {
-            var settings = ShellSettingsStore.Load();
-            update(settings);
-            ShellSettingsStore.Save(settings);
+            ShellSettingsStore.Update(update);
         }
 
         private string GetSelectedBackend()

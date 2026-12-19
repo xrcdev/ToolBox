@@ -23,8 +23,6 @@ public partial class AlwaysOnTopPage : UserControl, IToolPage, IGlobalHotkeyPage
         Loaded += AlwaysOnTopPage_Loaded;
     }
 
-    public string Title => "窗口置顶";
-
     public void OnHostClosing()
     {
     }

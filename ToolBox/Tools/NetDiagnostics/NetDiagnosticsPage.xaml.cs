@@ -11,8 +11,6 @@ public partial class NetDiagnosticsPage : UserControl, IToolPage
         InitializeComponent();
     }
 
-    public string Title => "网络诊断";
-
     public void OnHostClosing()
     {
         PingPart.CancelRun();

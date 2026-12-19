@@ -25,9 +25,7 @@ namespace ToolBox.Tools.QrCode
             InitializeComponent();
         }
 
-        public string Title => "二维码生成";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
         }
 

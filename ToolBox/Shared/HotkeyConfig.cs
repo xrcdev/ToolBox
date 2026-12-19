@@ -12,6 +12,36 @@ internal static class HotkeyIds
     public const int TopMost = 9000;
 }
 
+/// <summary>一个可配置的全局热键：功能名 + 默认组合。新增热键只需在此登记。</summary>
+internal sealed class HotkeyDefinition
+{
+    private readonly Func<HotkeyConfig> _defaultFactory;
+
+    public HotkeyDefinition(int id, string name, Func<HotkeyConfig> defaultFactory)
+    {
+        Id = id;
+        Name = name;
+        _defaultFactory = defaultFactory;
+    }
+
+    public int Id { get; }
+
+    public string Name { get; }
+
+    public HotkeyConfig CreateDefault() => _defaultFactory();
+}
+
+/// <summary>全局热键登记表：注册、分发、设置页与冲突检测统一从这里读取。</summary>
+internal static class HotkeyDefinitions
+{
+    public static readonly IReadOnlyList<HotkeyDefinition> All = new[]
+    {
+        new HotkeyDefinition(HotkeyIds.Translator, "划词翻译", () => new HotkeyConfig { Ctrl = true, Shift = true, Key = "1" }),
+        new HotkeyDefinition(HotkeyIds.Resize, "调整窗口大小", () => new HotkeyConfig { Ctrl = true, Shift = true, Key = "2" }),
+        new HotkeyDefinition(HotkeyIds.TopMost, "窗口置顶", () => new HotkeyConfig { Ctrl = true, Shift = true, Key = "3" })
+    };
+}
+
 /// <summary>单个全局热键配置：修饰键组合 + 主键文本（如 "1"、"F2"、"A"）。</summary>
 internal sealed class HotkeyConfig
 {
@@ -133,7 +163,7 @@ internal sealed class ShellSettings
     /// <summary>离线翻译推理引擎：cpu（默认，兼容性最好）/ auto（自动选 GPU，失败回退 CPU）/ vulkan。</summary>
     public string TranslatorOfflineBackend { get; set; } = "cpu";
 
-    /// <summary>左侧导航选项卡的显示顺序（按页面标题，未列出的新页面排在最后）。</summary>
+    /// <summary>左侧导航选项卡的显示顺序（按稳定页面 ID；兼容旧版按标题保存的顺序）。</summary>
     public List<string> PageOrder { get; set; } = new();
 
     public HotkeyConfig? ForId(int hotkeyId) => hotkeyId switch
@@ -161,15 +191,47 @@ internal sealed class ShellSettings
     }
 }
 
-/// <summary>设置持久化：%LocalAppData%\ToolBox\settings.json。</summary>
+/// <summary>
+/// 设置持久化：%LocalAppData%\ToolBox\settings.json。
+/// 进程内只保留一份共享实例，所有修改经 <see cref="Update"/> 原子完成并写盘，
+/// 避免各页面与外壳各自持有快照、后保存者覆盖先保存者。
+/// </summary>
 internal static class ShellSettingsStore
 {
+    private static readonly object Sync = new();
+
     private static readonly string SettingsFolderPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ToolBox");
+
     private static readonly string SettingsFilePath = Path.Combine(SettingsFolderPath, "settings.json");
 
-    public static ShellSettings Load()
+    private static ShellSettings? _current;
+
+    /// <summary>共享设置实例（首次访问时从磁盘加载）。</summary>
+    public static ShellSettings Current
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return _current ??= ReadFromDisk();
+            }
+        }
+    }
+
+    /// <summary>在共享实例上修改并立即写盘。</summary>
+    public static void Update(Action<ShellSettings> mutate)
+    {
+        lock (Sync)
+        {
+            var settings = _current ??= ReadFromDisk();
+            mutate(settings);
+            WriteToDisk(settings);
+        }
+    }
+
+    private static ShellSettings ReadFromDisk()
     {
         try
         {
@@ -186,7 +248,7 @@ internal static class ShellSettingsStore
         }
     }
 
-    public static void Save(ShellSettings settings)
+    private static void WriteToDisk(ShellSettings settings)
     {
         try
         {

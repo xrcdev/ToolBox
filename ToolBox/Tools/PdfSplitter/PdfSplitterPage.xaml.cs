@@ -32,9 +32,7 @@ namespace ToolBox.Tools.PdfSplitter
             MergeFilesList.ItemsSource = _mergeFiles;
         }
 
-        public string Title => "PDF 拆分合并";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
         }
 

@@ -30,9 +30,7 @@ namespace ToolBox.Tools.BatchRename
             PreviewGrid.ItemsSource = _preview;
         }
 
-        public string Title => "批量重命名";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
         }
 

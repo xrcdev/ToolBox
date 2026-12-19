@@ -9,19 +9,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ToolBox.Shared;
-using ToolBox.Tools.AdjustUISize;
-using ToolBox.Tools.AlwaysOnTop;
-using ToolBox.Tools.CopyFiles;
-using ToolBox.Tools.DirSizeStat;
-using ToolBox.Tools.BatchRename;
-using ToolBox.Tools.FileSplitterAndMerge;
-using ToolBox.Tools.MyTranslator;
-using ToolBox.Tools.NetDiagnostics;
-using ToolBox.Tools.PdfSplitter;
-using ToolBox.Tools.QrCode;
-using ToolBox.Tools.RemoveReadonly;
-using ToolBox.Tools.Settings;
-using ToolBox.Tools.WordMemo;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 using DataObject = System.Windows.DataObject;
@@ -41,11 +28,7 @@ public partial class MainWindow : Window, IShellHost
 {
     private readonly ShellSettings _settings;
     private readonly ObservableCollection<ToolNavEntry> _navEntries = new();
-    private readonly List<IToolPage> _pages = new();
     private readonly Dictionary<int, bool> _hotkeyState = new();
-    private readonly MyTranslatorPage _translatorPage;
-    private readonly AdjustUISizePage _adjustUISizePage;
-    private readonly AlwaysOnTopPage _alwaysOnTopPage;
     private HwndSource? _hwndSource;
     private IntPtr _handle;
 
@@ -62,50 +45,13 @@ public partial class MainWindow : Window, IShellHost
     {
         InitializeComponent();
 
-        _settings = ShellSettingsStore.Load();
+        _settings = ShellSettingsStore.Current;
 
-        // 热键路由需要页面引用；先构造再注册到导航
-        _translatorPage = new MyTranslatorPage { Host = this };
-        _adjustUISizePage = new AdjustUISizePage { Host = this };
-        _alwaysOnTopPage = new AlwaysOnTopPage { Host = this };
-        var copyFilesPage = new CopyFilesPage();
-        var splitterPage = new FileSplitterPage();
-        var pdfSplitterPage = new PdfSplitterPage();
-        var wordMemoPage = new WordMemoPage();
-        var dirSizeStatPage = new DirSizeStatPage();
-        var batchRenamePage = new BatchRenamePage();
-        var qrCodePage = new QrCodePage();
-        var removeReadonlyPage = new RemoveReadonlyPage();
-        var netDiagPage = new NetDiagnosticsPage();
-        var settingsPage = new SettingsPage { Host = this, Settings = _settings };
-
-        _pages.Add(_translatorPage);
-        _pages.Add(_alwaysOnTopPage);
-        _pages.Add(_adjustUISizePage);
-        _pages.Add(copyFilesPage);
-        _pages.Add(splitterPage);
-        _pages.Add(pdfSplitterPage);
-        _pages.Add(wordMemoPage);
-        _pages.Add(dirSizeStatPage);
-        _pages.Add(batchRenamePage);
-        _pages.Add(qrCodePage);
-        _pages.Add(removeReadonlyPage);
-        _pages.Add(netDiagPage);
-        _pages.Add(settingsPage);
-
-        _navEntries.Add(new ToolNavEntry("🌐", _translatorPage.Title, _translatorPage));
-        _navEntries.Add(new ToolNavEntry("📌", _alwaysOnTopPage.Title, _alwaysOnTopPage));
-        _navEntries.Add(new ToolNavEntry("📐", _adjustUISizePage.Title, _adjustUISizePage));
-        _navEntries.Add(new ToolNavEntry("📄", copyFilesPage.Title, copyFilesPage));
-        _navEntries.Add(new ToolNavEntry("✂", splitterPage.Title, splitterPage));
-        _navEntries.Add(new ToolNavEntry("📑", pdfSplitterPage.Title, pdfSplitterPage));
-        _navEntries.Add(new ToolNavEntry("📖", wordMemoPage.Title, wordMemoPage));
-        _navEntries.Add(new ToolNavEntry("📊", dirSizeStatPage.Title, dirSizeStatPage));
-        _navEntries.Add(new ToolNavEntry("✏️", batchRenamePage.Title, batchRenamePage));
-        _navEntries.Add(new ToolNavEntry("🔳", qrCodePage.Title, qrCodePage));
-        _navEntries.Add(new ToolNavEntry("🔓", removeReadonlyPage.Title, removeReadonlyPage));
-        _navEntries.Add(new ToolNavEntry("📡", netDiagPage.Title, netDiagPage));
-        _navEntries.Add(new ToolNavEntry("⚙", settingsPage.Title, settingsPage));
+        // 只登记导航条目，页面在首次选中或触发全局热键时按需创建
+        foreach (var descriptor in ToolPageRegistry.CreateDescriptors())
+        {
+            _navEntries.Add(new ToolNavEntry(descriptor));
+        }
 
         ApplySavedPageOrder();
         NavList.ItemsSource = _navEntries;
@@ -128,9 +74,14 @@ public partial class MainWindow : Window, IShellHost
 
     private void RegisterShellHotkeys()
     {
-        TryRegisterFunction(HotkeyIds.Translator, _settings.Translator);
-        TryRegisterFunction(HotkeyIds.Resize, _settings.Resize);
-        TryRegisterFunction(HotkeyIds.TopMost, _settings.TopMost);
+        foreach (var entry in _navEntries)
+        {
+            if (entry.Descriptor.HotkeyId is int hotkeyId && _settings.ForId(hotkeyId) is HotkeyConfig config)
+            {
+                TryRegisterFunction(hotkeyId, config);
+            }
+        }
+
         RefreshHotkeyHint();
     }
 
@@ -146,13 +97,20 @@ public partial class MainWindow : Window, IShellHost
 
     private void RefreshHotkeyHint()
     {
-        var hint = $"全局热键：{_settings.Translator.BuildDisplayText()} 划词翻译 ｜ " +
-                   $"{_settings.Resize.BuildDisplayText()} 调整窗口大小 ｜ " +
-                   $"{_settings.TopMost.BuildDisplayText()} 窗口置顶";
+        var parts = new List<string>();
+        var failures = new List<string>();
 
-        var failures = _hotkeyState.Where(kv => !kv.Value)
-            .Select(kv => _settings.ForId(kv.Key)?.BuildDisplayText() ?? $"id {kv.Key}")
-            .ToList();
+        foreach (var definition in HotkeyDefinitions.All)
+        {
+            var display = _settings.ForId(definition.Id)?.BuildDisplayText() ?? "未配置";
+            parts.Add($"{display} {definition.Name}");
+            if (_hotkeyState.TryGetValue(definition.Id, out var ok) && !ok)
+            {
+                failures.Add($"{definition.Name}（{display}）");
+            }
+        }
+
+        var hint = $"全局热键：{string.Join(" ｜ ", parts)}";
         if (failures.Count > 0)
         {
             hint += $"　（注册失败，可能被其他程序占用：{string.Join("、", failures)}）";
@@ -165,20 +123,17 @@ public partial class MainWindow : Window, IShellHost
     {
         if (msg == WindowServices.WM_HOTKEY)
         {
-            switch (wParam.ToInt32())
+            var hotkeyId = wParam.ToInt32();
+            var entry = _navEntries.FirstOrDefault(e => e.Descriptor.HotkeyId == hotkeyId);
+            if (entry is not null)
             {
-                case HotkeyIds.Translator:
-                    _translatorPage.HandleGlobalHotkey();
+                // 热键页可能尚未打开过：先按需创建，再通过统一接口触发
+                var page = entry.GetOrCreatePage(this);
+                if (page is IGlobalHotkeyPage hotkeyPage)
+                {
+                    hotkeyPage.HandleGlobalHotkey();
                     handled = true;
-                    break;
-                case HotkeyIds.Resize:
-                    _adjustUISizePage.HandleGlobalHotkey();
-                    handled = true;
-                    break;
-                case HotkeyIds.TopMost:
-                    _alwaysOnTopPage.HandleGlobalHotkey();
-                    handled = true;
-                    break;
+                }
             }
         }
 
@@ -281,18 +236,21 @@ public partial class MainWindow : Window, IShellHost
         PersistPageOrder();
     }
 
-    /// <summary>启动时按设置中保存的顺序重排导航；未记录的新页面按默认顺序排在最后。</summary>
+    /// <summary>
+    /// 启动时按设置中保存的顺序重排导航；优先按稳定 ID 匹配，同时兼容旧版按标题保存的顺序。
+    /// 未记录的新页面按默认顺序排在最后。
+    /// </summary>
     private void ApplySavedPageOrder()
     {
-        if (_settings.PageOrder.Count == 0)
+        if (_settings.PageOrder is not { Count: > 0 })
         {
             return;
         }
 
         var ordered = new List<ToolNavEntry>();
-        foreach (var title in _settings.PageOrder)
+        foreach (var key in _settings.PageOrder)
         {
-            var entry = _navEntries.FirstOrDefault(t => t.Title == title);
+            var entry = _navEntries.FirstOrDefault(t => t.Id == key || t.Title == key);
             if (entry is not null && !ordered.Contains(entry))
             {
                 ordered.Add(entry);
@@ -321,8 +279,8 @@ public partial class MainWindow : Window, IShellHost
 
     private void PersistPageOrder()
     {
-        _settings.PageOrder = _navEntries.Select(t => t.Title).ToList();
-        ShellSettingsStore.Save(_settings);
+        var order = _navEntries.Select(t => t.Id).ToList();
+        ShellSettingsStore.Update(settings => settings.PageOrder = order);
     }
 
     #endregion
@@ -416,7 +374,7 @@ public partial class MainWindow : Window, IShellHost
 
     void IShellHost.SelectPage(IToolPage page)
     {
-        var entry = _navEntries.FirstOrDefault(t => ReferenceEquals(t.Page, page));
+        var entry = _navEntries.FirstOrDefault(t => ReferenceEquals(t.CreatedPage, page));
         if (entry is not null && !ReferenceEquals(NavList.SelectedItem, entry))
         {
             NavList.SelectedItem = entry;
@@ -433,11 +391,39 @@ public partial class MainWindow : Window, IShellHost
         var ok = TryRegisterFunction(hotkeyId, config);
         if (ok)
         {
-            _settings.SetForId(hotkeyId, config);
-            ShellSettingsStore.Save(_settings);
+            ShellSettingsStore.Update(settings => settings.SetForId(hotkeyId, config));
         }
         RefreshHotkeyHint();
         return ok;
+    }
+
+    bool IShellHost.ResetFunctionHotkeys()
+    {
+        if (_handle == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        // 先释放所有旧键，默认键在功能之间互换时也能全部注册成功
+        foreach (var definition in HotkeyDefinitions.All)
+        {
+            WindowServices.UnregisterHotKey(_handle, definition.Id);
+        }
+
+        var allOk = true;
+        foreach (var definition in HotkeyDefinitions.All)
+        {
+            var config = definition.CreateDefault();
+            var ok = TryRegisterFunction(definition.Id, config);
+            if (ok)
+            {
+                ShellSettingsStore.Update(settings => settings.SetForId(definition.Id, config));
+            }
+            allOk &= ok;
+        }
+
+        RefreshHotkeyHint();
+        return allOk;
     }
 
     public void ShowTrayBalloon(string title, string message, bool warning)
@@ -457,7 +443,7 @@ public partial class MainWindow : Window, IShellHost
     {
         if (NavList.SelectedItem is ToolNavEntry entry)
         {
-            PageHost.Content = entry.Page;
+            PageHost.Content = entry.GetOrCreatePage(this);
         }
     }
 
@@ -465,9 +451,9 @@ public partial class MainWindow : Window, IShellHost
     {
         base.OnClosing(e);
 
-        foreach (var page in _pages)
+        foreach (var entry in _navEntries)
         {
-            page.OnHostClosing();
+            entry.CreatedPage?.OnHostClosing();
         }
 
         if (_hwndSource is not null)
@@ -476,9 +462,10 @@ public partial class MainWindow : Window, IShellHost
             _hwndSource = null;
         }
 
-        WindowServices.UnregisterHotKey(_handle, HotkeyIds.Translator);
-        WindowServices.UnregisterHotKey(_handle, HotkeyIds.Resize);
-        WindowServices.UnregisterHotKey(_handle, HotkeyIds.TopMost);
+        foreach (var definition in HotkeyDefinitions.All)
+        {
+            WindowServices.UnregisterHotKey(_handle, definition.Id);
+        }
 
         if (_notifyIcon is not null)
         {

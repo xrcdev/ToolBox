@@ -26,9 +26,7 @@ namespace ToolBox.Tools.DirSizeStat
             InitializeComponent();
         }
 
-        public string Title => "目录大小统计";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
             _cts?.Cancel();
         }

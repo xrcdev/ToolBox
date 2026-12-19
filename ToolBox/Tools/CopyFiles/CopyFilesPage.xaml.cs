@@ -31,8 +31,6 @@ namespace ToolBox.Tools.CopyFiles
             InitializeComponent();
         }
 
-        public string Title => "文件复制";
-
         private void Page_Loaded(object sender, System.Windows.RoutedEventArgs e)
         {
             var path = System.Reflection.Assembly.GetExecutingAssembly().Location;

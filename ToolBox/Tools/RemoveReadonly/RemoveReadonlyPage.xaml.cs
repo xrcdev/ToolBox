@@ -55,9 +55,7 @@ namespace ToolBox.Tools.RemoveReadonly
             LoadSettings();
         }
 
-        public string Title => "移除只读属性";
-
-        private void BrowseButton_Click(object sender, System.Windows.RoutedEventArgs e)
+            private void BrowseButton_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             var folder = FolderPicker.PickFolder(System.Windows.Window.GetWindow(this), FolderPathTextBox.Text.Trim());
             if (folder is not null)

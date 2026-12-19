@@ -3,5 +3,19 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <!-- 构建产物额外输出到该根目录下，并按项目名分子目录 -->
+    <AppOutputRoot Condition="'$(AppOutputRoot)' == ''">D:\MyApp</AppOutputRoot>
+    <AppOutputDir>$(AppOutputRoot)\$(MSBuildProjectName)\</AppOutputDir>
   </PropertyGroup>
+
+  <Target Name="CopyOutputToAppOutputDir"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' == 'true' and '$(OutputType)' != 'Library'">
+    <ItemGroup>
+      <AppOutputFile Include="$(OutDir)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AppOutputFile)"
+          DestinationFiles="@(AppOutputFile->'$(AppOutputDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

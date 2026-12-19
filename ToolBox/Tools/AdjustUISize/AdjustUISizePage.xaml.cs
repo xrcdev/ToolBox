@@ -52,8 +52,6 @@ public partial class AdjustUISizePage : UserControl, IToolPage, IGlobalHotkeyPag
         Loaded += (_, _) => HotkeyRun.Text = Host?.GetHotkeyDisplayText(HotkeyIds.Resize) ?? "未配置";
     }
 
-    public string Title => "调整窗口大小";
-
     public void OnHostClosing()
     {
     }

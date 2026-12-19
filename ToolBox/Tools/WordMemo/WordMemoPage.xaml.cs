@@ -50,9 +50,7 @@ namespace ToolBox.Tools.WordMemo
             RefreshStats();
         }
 
-        public string Title => "背单词";
-
-        public void OnHostClosing()
+            public void OnHostClosing()
         {
             // 外壳关闭前保存，失败不打断关闭流程
             try
