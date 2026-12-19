@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using Serilog;
 using ToolBox.Shared;
 using UserControl = System.Windows.Controls.UserControl;
 
@@ -14,17 +15,19 @@ namespace ToolBox.Tools.AdjustUISize;
 /// 移植自 AdjustUISize.MainWindow：维护窗口尺寸预设并应用到前台窗口。
 /// 托盘与全局热键注册已上移到外壳 MainWindow，本页只接收热键触发；
 /// 介绍文案中的快捷键在每次显示时从外壳读取当前配置（可在“系统设置”页修改）。
-/// 预设文件路径优先级保持不变：程序目录 presets.json，其次 %LocalAppData%\AdjustUISize\presets.json。
+/// 预设统一保存在 %LocalAppData%\ToolBox\AdjustUISize\presets.json；
+/// 首次使用时自动从旧路径（程序目录或 %LocalAppData%\AdjustUISize）迁移。
 /// </summary>
 public partial class AdjustUISizePage : UserControl, IToolPage, IGlobalHotkeyPage
 {
     /// <summary>外壳宿主，由 MainWindow 在构造页面后注入。</summary>
     internal IShellHost? Host { get; set; }
 
-    private readonly string _appPresetFilePath = Path.Combine(
+    private readonly string _userPresetFilePath = AppPaths.GetToolFile("AdjustUISize", "presets.json");
+    private readonly string _legacyAppPresetFilePath = Path.Combine(
         AppContext.BaseDirectory,
         "presets.json");
-    private readonly string _systemPresetFilePath = Path.Combine(
+    private readonly string _legacySystemPresetFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AdjustUISize",
         "presets.json");
@@ -228,8 +231,9 @@ public partial class AdjustUISizePage : UserControl, IToolPage, IGlobalHotkeyPag
                     SetStatus($"已加载配置：{presetFilePath}");
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Log.Warning(ex, "读取窗口尺寸预设失败：{PresetFile}", presetFilePath);
                 SetStatus("读取预设失败，已加载默认预设。");
             }
         }
@@ -250,29 +254,29 @@ public partial class AdjustUISizePage : UserControl, IToolPage, IGlobalHotkeyPag
     {
         _currentPresetFilePath ??= GetPreferredPresetFilePath();
 
-        var directory = Path.GetDirectoryName(_currentPresetFilePath);
-        if (!string.IsNullOrWhiteSpace(directory))
+        try
         {
-            Directory.CreateDirectory(directory);
-        }
+            var directory = Path.GetDirectoryName(_currentPresetFilePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
 
-        var json = JsonSerializer.Serialize(Presets, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(_currentPresetFilePath, json);
+            var json = JsonSerializer.Serialize(Presets, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(_currentPresetFilePath, json);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "保存窗口尺寸预设失败：{PresetFile}", _currentPresetFilePath);
+        }
     }
 
     private string GetPreferredPresetFilePath()
     {
-        if (File.Exists(_appPresetFilePath))
-        {
-            return _appPresetFilePath;
-        }
-
-        if (File.Exists(_systemPresetFilePath))
-        {
-            return _systemPresetFilePath;
-        }
-
-        return _appPresetFilePath;
+        // 统一到 %LocalAppData%\ToolBox\AdjustUISize：首次使用时从旧路径迁移
+        AppPaths.TryMigrateFile(_legacyAppPresetFilePath, _userPresetFilePath);
+        AppPaths.TryMigrateFile(_legacySystemPresetFilePath, _userPresetFilePath);
+        return _userPresetFilePath;
     }
 
     private void SetStatus(string message)

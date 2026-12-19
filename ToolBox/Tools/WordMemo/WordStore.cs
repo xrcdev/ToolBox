@@ -3,22 +3,27 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Xml.Serialization;
+using Serilog;
+using ToolBox.Shared;
 
 namespace ToolBox.Tools.WordMemo
 {
     /// <summary>
     /// 词库持久化，移植自 WordMemo.WordStore（.NET FW 4.6.2 老项目）：
-    /// XML 保存到 %LocalAppData%\WordMemo\words.xml，与老应用共用同一份数据；
+    /// XML 统一保存到 %LocalAppData%\ToolBox\WordMemo\words.xml，首次加载时自动从
+    /// 旧路径 %LocalAppData%\WordMemo\words.xml 迁移；
     /// 为零 NuGet 依赖沿用 XmlSerializer（注意只接受 List&lt;WordEntry&gt; 根类型，
     /// 直接传 ObservableCollection 会抛异常，先复制成 List 再序列化）。
     /// CSV 导入导出用 UTF-8 BOM，Excel 可直接打开。
     /// </summary>
     public static class WordStore
     {
-        private static readonly string DataFolderPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "WordMemo");
+        private static readonly string DataFolderPath = AppPaths.GetToolDirectory("WordMemo");
         private static readonly string DataFilePath = Path.Combine(DataFolderPath, "words.xml");
+        private static readonly string LegacyDataFilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "WordMemo",
+            "words.xml");
 
         private static readonly XmlSerializer Serializer = new(typeof(List<WordEntry>));
 
@@ -26,6 +31,8 @@ namespace ToolBox.Tools.WordMemo
 
         public static List<WordEntry> Load()
         {
+            AppPaths.TryMigrateFile(LegacyDataFilePath, DataFilePath);
+
             if (!File.Exists(DataFilePath))
             {
                 return new List<WordEntry>();
@@ -39,9 +46,10 @@ namespace ToolBox.Tools.WordMemo
                     return list ?? new List<WordEntry>();
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // 数据文件损坏时不让外壳崩溃，返回空词库（原文件保留以便手工恢复）
+                Log.Warning(ex, "读取词库失败：{DataFile}", DataFilePath);
                 return new List<WordEntry>();
             }
         }

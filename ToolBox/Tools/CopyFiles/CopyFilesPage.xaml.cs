@@ -1,5 +1,4 @@
 using Serilog;
-using Serilog.Core;
 
 using System;
 using System.Collections.Generic;
@@ -12,19 +11,22 @@ using System.Windows.Input;
 using Clipboard = System.Windows.Clipboard;
 using Path = System.IO.Path;
 using UserControl = System.Windows.Controls.UserControl;
+using ToolBox.Shared;
 
 namespace ToolBox.Tools.CopyFiles
 {
     /// <summary>
     /// 移植自 CopyFiles.MainWindow：按文件名/通配符从源文件夹批量拷贝文件到目标文件夹。
-    /// history.json 与 Serilog 日志仍按程序集所在目录解析。
+    /// history.json 统一保存到 %LocalAppData%\ToolBox\CopyFiles，日志写入全局日志目录；
+    /// 首次加载时自动从旧版程序目录下的 history.json 迁移。
     /// </summary>
     public partial class CopyFilesPage : UserControl, IToolPage
     {
-        string _historyConfig = "history.json";
-        Logger _logger = new LoggerConfiguration()
-            .WriteTo.File("log.txt", rollingInterval: RollingInterval.Day)
-            .CreateLogger();
+        private static readonly ILogger _logger = Serilog.Log.ForContext<CopyFilesPage>();
+        private readonly string _historyConfig = AppPaths.GetToolFile("CopyFiles", "history.json");
+        private readonly string _legacyHistoryConfig = Path.Combine(
+            Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory,
+            "history.json");
 
         public CopyFilesPage()
         {
@@ -33,8 +35,8 @@ namespace ToolBox.Tools.CopyFiles
 
         private void Page_Loaded(object sender, System.Windows.RoutedEventArgs e)
         {
-            var path = System.Reflection.Assembly.GetExecutingAssembly().Location;
-            _historyConfig = Path.Combine(Path.GetDirectoryName(path), "history.json");
+            AppPaths.TryMigrateFile(_legacyHistoryConfig, _historyConfig);
+
             if (File.Exists(_historyConfig))
             {
                 try
@@ -47,8 +49,9 @@ namespace ToolBox.Tools.CopyFiles
                         txtInputFileNames.Text = history.InputFileNames;
                     }
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
+                    _logger.Warning(ex, "读取文件复制历史失败，已重置：{HistoryFile}", _historyConfig);
                     File.Delete(_historyConfig);
                     SaveHistory();
                 }
@@ -283,13 +286,21 @@ namespace ToolBox.Tools.CopyFiles
 
         private void SaveHistory()
         {
-            var json = JsonSerializer.Serialize(new History()
+            try
             {
-                InputFolder = txtInput.Text,
-                OutputFolder = txtOutFolder.Text,
-                InputFileNames = txtInputFileNames.Text
-            }, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_historyConfig, json);
+                var json = JsonSerializer.Serialize(new History()
+                {
+                    InputFolder = txtInput.Text,
+                    OutputFolder = txtOutFolder.Text,
+                    InputFileNames = txtInputFileNames.Text
+                }, new JsonSerializerOptions { WriteIndented = true });
+                Directory.CreateDirectory(Path.GetDirectoryName(_historyConfig)!);
+                File.WriteAllText(_historyConfig, json);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(ex, "保存文件复制历史失败：{HistoryFile}", _historyConfig);
+            }
         }
 
         private void txtInputFileNames_TextChanged(object sender, TextChangedEventArgs e)

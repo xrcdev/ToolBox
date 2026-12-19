@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using Serilog;
 using ToolBox.Shared;
 
 namespace ToolBox.Tools.RemoveReadonly
@@ -7,16 +8,19 @@ namespace ToolBox.Tools.RemoveReadonly
     /// <summary>
     /// 移植自 RemoveFileReadonlyAttribute.WPF.MainWindow：批量移除文件（及可选的文件夹）
     /// 只读属性，支持选择目标文件夹、忽略指定文件夹/扩展名。
-    /// 设置文件沿用原路径 %LocalAppData%\RemoveFileReadonlyAttribute.WPF\settings.json。
+    /// 设置文件统一保存在 %LocalAppData%\ToolBox\RemoveReadonly\settings.json，
+    /// 首次加载时自动从旧路径 %LocalAppData%\RemoveFileReadonlyAttribute.WPF\settings.json 迁移。
     /// </summary>
     public partial class RemoveReadonlyPage : System.Windows.Controls.UserControl, IToolPage
     {
         private const int MaxLogLines = 5000;
 
-        private static readonly string SettingsFolderPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "RemoveFileReadonlyAttribute.WPF");
+        private static readonly string SettingsFolderPath = AppPaths.GetToolDirectory("RemoveReadonly");
         private static readonly string SettingsFilePath = Path.Combine(SettingsFolderPath, "settings.json");
+        private static readonly string LegacySettingsFilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RemoveFileReadonlyAttribute.WPF",
+            "settings.json");
 
         private sealed class AppSettings
         {
@@ -349,6 +353,8 @@ namespace ToolBox.Tools.RemoveReadonly
 
         private void LoadSettings()
         {
+            AppPaths.TryMigrateFile(LegacySettingsFilePath, SettingsFilePath);
+
             try
             {
                 if (!File.Exists(SettingsFilePath))
@@ -361,8 +367,9 @@ namespace ToolBox.Tools.RemoveReadonly
                 var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
                 ApplySettings(settings);
             }
-            catch
+            catch (Exception ex)
             {
+                Log.Warning(ex, "读取移除只读设置失败，使用默认设置：{SettingsFile}", SettingsFilePath);
                 ApplySettings(new AppSettings());
             }
         }
@@ -395,9 +402,10 @@ namespace ToolBox.Tools.RemoveReadonly
                 var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(SettingsFilePath, json);
             }
-            catch
+            catch (Exception ex)
             {
-                // 设置保存失败不影响主流程
+                // 设置保存失败不影响主流程，但记录日志便于排查
+                Log.Warning(ex, "保存移除只读设置失败：{SettingsFile}", SettingsFilePath);
             }
         }
 

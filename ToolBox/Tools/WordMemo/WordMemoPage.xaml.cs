@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Win32;
+using Serilog;
 using Brush = System.Windows.Media.Brush;
 using MessageBox = System.Windows.MessageBox;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
@@ -57,8 +58,9 @@ namespace ToolBox.Tools.WordMemo
             {
                 WordStore.Save(_words);
             }
-            catch
+            catch (Exception ex)
             {
+                Log.Warning(ex, "保存词库失败");
             }
         }
 

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows.Input;
+using Serilog;
 
 namespace ToolBox.Shared;
 
@@ -40,6 +41,20 @@ internal static class HotkeyDefinitions
         new HotkeyDefinition(HotkeyIds.Resize, "调整窗口大小", () => new HotkeyConfig { Ctrl = true, Shift = true, Key = "2" }),
         new HotkeyDefinition(HotkeyIds.TopMost, "窗口置顶", () => new HotkeyConfig { Ctrl = true, Shift = true, Key = "3" })
     };
+
+    /// <summary>按功能 id 创建默认热键配置；未登记时返回空配置。</summary>
+    public static HotkeyConfig CreateDefault(int hotkeyId)
+    {
+        foreach (var definition in All)
+        {
+            if (definition.Id == hotkeyId)
+            {
+                return definition.CreateDefault();
+            }
+        }
+
+        return new HotkeyConfig();
+    }
 }
 
 /// <summary>单个全局热键配置：修饰键组合 + 主键文本（如 "1"、"F2"、"A"）。</summary>
@@ -153,9 +168,9 @@ internal sealed class HotkeyConfig
 /// <summary>外壳持久化设置：各功能的全局热键与导航顺序。</summary>
 internal sealed class ShellSettings
 {
-    public HotkeyConfig Translator { get; set; } = new() { Ctrl = true, Shift = true, Key = "1" };
-    public HotkeyConfig Resize { get; set; } = new() { Ctrl = true, Shift = true, Key = "2" };
-    public HotkeyConfig TopMost { get; set; } = new() { Ctrl = true, Shift = true, Key = "3" };
+    public HotkeyConfig Translator { get; set; } = HotkeyDefinitions.CreateDefault(HotkeyIds.Translator);
+    public HotkeyConfig Resize { get; set; } = HotkeyDefinitions.CreateDefault(HotkeyIds.Resize);
+    public HotkeyConfig TopMost { get; set; } = HotkeyDefinitions.CreateDefault(HotkeyIds.TopMost);
 
     /// <summary>划词翻译是否使用本地离线模型（HyMT2Sharp 混元翻译），否则走腾讯云在线 API。</summary>
     public bool TranslatorUseOffline { get; set; }
@@ -200,11 +215,7 @@ internal static class ShellSettingsStore
 {
     private static readonly object Sync = new();
 
-    private static readonly string SettingsFolderPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ToolBox");
-
-    private static readonly string SettingsFilePath = Path.Combine(SettingsFolderPath, "settings.json");
+    private static readonly string SettingsFilePath = AppPaths.SettingsFile;
 
     private static ShellSettings? _current;
 
@@ -242,8 +253,9 @@ internal static class ShellSettingsStore
 
             return JsonSerializer.Deserialize<ShellSettings>(File.ReadAllText(SettingsFilePath)) ?? new ShellSettings();
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warning(ex, "读取设置失败，使用默认设置：{SettingsFile}", SettingsFilePath);
             return new ShellSettings();
         }
     }
@@ -252,14 +264,15 @@ internal static class ShellSettingsStore
     {
         try
         {
-            Directory.CreateDirectory(SettingsFolderPath);
+            Directory.CreateDirectory(AppPaths.DataRoot);
             File.WriteAllText(
                 SettingsFilePath,
                 JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
-        catch
+        catch (Exception ex)
         {
-            // 设置保存失败不影响主流程
+            // 设置保存失败不影响主流程，但记录日志便于排查
+            Log.Warning(ex, "保存设置失败：{SettingsFile}", SettingsFilePath);
         }
     }
 }
